@@ -1,4 +1,6 @@
-﻿import os
+import gc
+import traceback
+import os
 import sys
 import io
 import json
@@ -12,7 +14,7 @@ os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 import torch
 import soundfile as sf
-import librosa
+import numpy as np
 
 from qwen_tts import Qwen3TTSModel
 from profiles import PROFILES
@@ -30,13 +32,12 @@ REFERENCES = (
 )
 
 
-def main():
-
-    request = json.load(sys.stdin)
+def speak(request):
 
     profile = PROFILES[request["profile"]]
 
     text = request["text"].strip()
+
 
     if not text:
         return
@@ -66,6 +67,12 @@ def main():
         local_files_only=True
     )
 
+    torch.cuda.synchronize()
+    print("[METRICA] Carga modelo:",
+          round(time.perf_counter() - start, 2), "s")
+
+    prompt_start = time.perf_counter()
+
     with torch.inference_mode():
 
         prompt = model.create_voice_clone_prompt(
@@ -74,6 +81,10 @@ def main():
             x_vector_only_mode=False
         )
 
+        torch.cuda.synchronize()
+        print("[METRICA] Preparacion de voz:",
+              round(time.perf_counter() - prompt_start, 2), "s")
+
         chunks = textwrap.wrap(
             text,
             width=220,
@@ -81,7 +92,11 @@ def main():
             break_on_hyphens=False
         )
 
-        for chunk in chunks:
+        print("[METRICA] Fragmentos:", len(chunks))
+
+        for index, chunk in enumerate(chunks, start=1):
+
+            generation_start = time.perf_counter()
 
             wavs, sr = model.generate_voice_clone(
                 text=chunk,
@@ -90,20 +105,18 @@ def main():
                 max_new_tokens=1024
             )
 
-            samples = wavs[0]
+            torch.cuda.synchronize()
 
-            _, bounds = librosa.effects.trim(
-                samples,
-                top_db=35
+            print("[METRICA] Generacion fragmento", index,
+                  round(time.perf_counter() - generation_start, 2), "s")
+
+            samples = np.pad(
+                wavs[0],
+                (
+                    int(sr * 0.20),
+                    int(sr * 0.35)
+                )
             )
-
-            padding = int(sr * 0.12)
-
-            begin = max(0, int(bounds[0]) - padding)
-            end = min(len(samples), int(bounds[1]) + padding)
-
-            if end > begin:
-                samples = samples[begin:end]
 
             buffer = io.BytesIO()
 
@@ -115,10 +128,22 @@ def main():
                 subtype="PCM_16"
             )
 
+            print("[METRICA] Duracion audio:",
+                  round(len(samples) / sr, 2), "s")
+
+            if index == 1:
+                print("[METRICA] Inicio de primera reproduccion:",
+                      round(time.perf_counter() - start, 2), "s")
+
+            playback_start = time.perf_counter()
+
             winsound.PlaySound(
                 buffer.getvalue(),
                 winsound.SND_MEMORY
             )
+
+            print("[METRICA] Reproduccion:",
+                  round(time.perf_counter() - playback_start, 2), "s")
 
     print(
         "[VOZ] Tiempo total:",
@@ -134,6 +159,63 @@ def main():
         ),
         "GiB"
     )
+
+
+def release_resources():
+
+    gc.collect()
+
+    if torch.cuda.is_initialized():
+
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
+
+        print(
+            "[METRICA] VRAM reservada tras liberar:",
+            round(
+                torch.cuda.memory_reserved() / 1024**3,
+                2
+            ),
+            "GiB",
+            flush=True
+        )
+
+
+def main():
+
+    print("@@VOICE@@READY", flush=True)
+
+    for line in sys.stdin:
+
+        success = True
+
+        try:
+
+            request = json.loads(line)
+
+            if request.get("command") == "exit":
+                break
+
+            speak(request)
+
+        except Exception:
+
+            success = False
+            traceback.print_exc()
+
+        finally:
+
+            try:
+                release_resources()
+            except Exception:
+                success = False
+                traceback.print_exc()
+
+        print(
+            "@@VOICE@@DONE" if success
+            else "@@VOICE@@ERROR",
+            flush=True
+        )
 
 
 if __name__ == "__main__":

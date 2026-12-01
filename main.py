@@ -1,4 +1,4 @@
-﻿import json
+import json
 import sqlite3
 import subprocess
 import time
@@ -12,7 +12,7 @@ from voice.profiles import PROFILES, build_system_prompt
 from voice.synthesis import SpeechOutput
 
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 
 
 PROJECT_CONTEXT = """
