@@ -153,6 +153,12 @@ def identify_intent(profile, text):
 
     if text in {
         "como estas hoy",
+        "como estas ahi",
+        "hola como estas hoy",
+        f"hola como estas {profile}",
+        f"hola como estas hoy {profile}",
+        f"como estas ahi {profile}",
+        f"{profile} como estas ahi",
         "como va tu dia",
         "que tal estas",
         "como te va",
