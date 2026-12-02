@@ -92,6 +92,39 @@ def speak(request):
             break_on_hyphens=False
         )
 
+        # Priorizar el inicio de la respuesta hablada.
+        if len(text) > 120:
+
+            import re
+
+            first_end = next(
+                (
+                    match.end()
+                    for match in re.finditer(
+                        r"[.!?](?=\s|$)", text
+                    )
+                    if 20 <= match.end() <= 100
+                ),
+                None
+            )
+
+            if first_end is None:
+                first_end = text.rfind(" ", 0, 91)
+
+            if first_end > 0:
+
+                first = text[:first_end].strip()
+                remaining = text[first_end:].strip()
+
+                if remaining:
+
+                    chunks = [first] + textwrap.wrap(
+                        remaining,
+                        width=220,
+                        break_long_words=False,
+                        break_on_hyphens=False
+                    )
+
         print("[METRICA] Fragmentos:", len(chunks))
 
         for index, chunk in enumerate(chunks, start=1):

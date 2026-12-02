@@ -10,9 +10,13 @@ from memory.store import MemoryStore
 
 from voice.profiles import PROFILES, build_system_prompt
 from voice.synthesis import SpeechOutput
+from voice.quick_replies import (
+    get_quick_reply,
+    play_quick_reply
+)
 
 
-VERSION = "0.0.5"
+VERSION = "0.0.6"
 
 
 PROJECT_CONTEXT = """
@@ -309,7 +313,15 @@ MODO DE RESPUESTA HABLADA:
 
 - Habla de manera natural, como en una conversacion.
 - Para preguntas sencillas, responde en una o dos oraciones.
-- Procura usar menos de 25 palabras en respuestas simples.
+- Para saludos y agradecimientos, usa entre 2 y 8 palabras.
+- Para preguntas sencillas, procura usar menos de 15 palabras.
+- Responde directamente a lo que pregunta el usuario.
+- No menciones el proyecto si no te preguntan sobre el.
+- No agregues preguntas de seguimiento innecesarias.
+- Si el usuario pide una explicacion extensa, responde
+  con todos los detalles necesarios.
+- Ejemplo JARVIS, ante Gracias: A sus ordenes, señor.
+- Ejemplo Cortana, ante Gracias: Para eso estoy.
 - Si el usuario solicita detalles, explica lo necesario.
 - Evita emojis, listas extensas y formato Markdown.
 - Evita despedidas y preguntas adicionales innecesarias.
@@ -343,11 +355,27 @@ MODO DE RESPUESTA HABLADA:
 
             print(f"\n[{name}] Procesando...", flush=True)
 
-            answer = client.chat(
-                messages,
-                think=False,
-                keep_alive=0 if speech.enabled else None
+            quick = (
+                get_quick_reply(profile, user_input)
+                if speech.enabled else None
             )
+
+            if quick is not None:
+
+                answer = quick[0]
+
+                print(
+                    "[IA] Ruta de respuesta inmediata",
+                    flush=True
+                )
+
+            else:
+
+                answer = client.chat(
+                    messages,
+                    think=False,
+                    keep_alive=0 if speech.enabled else None
+                )
 
             elapsed = time.perf_counter() - start
 
@@ -372,9 +400,28 @@ MODO DE RESPUESTA HABLADA:
 
                 try:
 
-                    client.wait_until_unloaded()
+                    if quick is not None:
 
-                    speech.speak(answer, profile)
+                        playback_start = time.perf_counter()
+
+                        print(
+                            "[VOZ] Reproduccion inmediata:",
+                            quick[1].name,
+                            flush=True
+                        )
+
+                        play_quick_reply(quick[1])
+
+                        print(
+                            "[METRICA] Reproduccion completa:",
+                            round(time.perf_counter() - playback_start, 3),
+                            "s"
+                        )
+
+                    else:
+
+                        client.wait_until_unloaded()
+                        speech.speak(answer, profile)
 
                 except (
                     RuntimeError,
